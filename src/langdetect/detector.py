@@ -4,18 +4,22 @@ from collections import defaultdict
 
 def detect(text: str) -> dict:
     """
-    Classifies characters in a text by their script, with special handling
-    for distinguishing between Simplified (zh-Hans) and Traditional (zh-Hant) Chinese.
+    Detects the number of characters by language/script in a text,
+    distinguishing between Simplified (zh-Hans) and Traditional (zh-Hant) Chinese,
+    and calculates the percentage of each language/script.
 
     Args:
         text: The input string to analyze.
 
     Returns:
-        A dictionary mapping language/script codes to the number of characters found.
+        A dictionary mapping language/script codes to dictionaries containing:
+            - 'num': number of characters
+            - 'percent': fraction of total characters
     """
     if not isinstance(text, str):
         raise TypeError("Input must be a string.")
 
+    # Define regex patterns for each script/language
     patterns = {
         "en": r"\p{Script=Latin}",
         "ar": r"\p{Script=Arabic}",
@@ -32,15 +36,13 @@ def detect(text: str) -> dict:
 
     results = defaultdict(int)
 
-    # Isolate all Chinese characters first for special processing
+    # Handle Chinese separately
     chinese_text = "".join(regex.findall(patterns["zh"], text))
-
     if chinese_text:
-        hant_count = 0
         hans_count = 0
+        hant_count = 0
         common_chars = []
 
-        # First pass: identify unambiguous characters
         for char in chinese_text:
             is_sim = hanzidentifier.is_simplified(char)
             is_trad = hanzidentifier.is_traditional(char)
@@ -49,25 +51,38 @@ def detect(text: str) -> dict:
                 hans_count += 1
             elif is_trad and not is_sim:
                 hant_count += 1
-            else:  # Character is common to both scripts
+            else:
                 common_chars.append(char)
 
-        # Second pass: attribute common characters to the dominant script
-        if hans_count > hant_count:
+        # Assign common characters to dominant script
+        if hans_count >= hant_count:
             hans_count += len(common_chars)
         else:
             hant_count += len(common_chars)
 
-        if hant_count > 0:
-            results["zh-Hant"] = hant_count
         if hans_count > 0:
             results["zh-Hans"] = hans_count
+        if hant_count > 0:
+            results["zh-Hant"] = hant_count
 
-    # Process all other languages and character types
+    # Process other languages
     for lang, pattern in patterns.items():
         if lang != "zh":
             matches = regex.findall(pattern, text)
             if matches:
-                results[lang] = len(matches)
+                results[lang] += len(matches)
 
-    return dict(results)
+    # Calculate percentages
+    total_chars = sum(results.values())
+    results_with_percent = {
+        lang: {"num": count, "percent": round(count / total_chars, 2)}
+        for lang, count in results.items()
+    }
+
+    return results_with_percent
+
+
+if __name__ == "__main__":
+    # Example usage
+    text = "Hello 你好 世界 123"
+    print(detect_with_percentages(text))
