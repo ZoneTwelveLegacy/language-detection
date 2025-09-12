@@ -1,1 +1,1 @@
-from .detector import Detector, detect
+from .detector import detect

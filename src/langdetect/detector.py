@@ -1,57 +1,73 @@
-from typing import Union, List
-import re
+import regex
+import hanzidentifier
+from collections import defaultdict
 
-from .pattern.zh import count as zh_extrator
-from .pattern.en import en_count as en_extrator
+def detect(text: str) -> dict:
+    """
+    Classifies characters in a text by their script, with special handling
+    for distinguishing between Simplified (zh-Hans) and Traditional (zh-Hant) Chinese.
 
-_factorys = None
+    Args:
+        text: The input string to analyze.
 
-# === Pattern Dectector ===
-# seprate the two parts
+    Returns:
+        A dictionary mapping language/script codes to the number of characters found.
+    """
+    if not isinstance(text, str):
+        raise TypeError("Input must be a string.")
 
+    patterns = {
+        "en": r"\p{Script=Latin}",
+        "ar": r"\p{Script=Arabic}",
+        "hi": r"\p{Script=Devanagari}",
+        "ko": r"\p{Script=Hangul}",
+        "el": r"\p{Script=Greek}",
+        "he": r"\p{Script=Hebrew}",
+        "th": r"\p{Script=Thai}",
+        "ja": r"\p{Script=Hiragana}|\p{Script=Katakana}",
+        "num": r"\d",
+        "symbol": r"[^\p{L}\d\s]",
+        "zh": r"\p{Han}"
+    }
 
-LANGUAGE_EXTRACTION = {
-    'zh': zh_extrator,
-    'en': en_extrator,
-}
-SUPPORT_LANGUAGE = list(LANGUAGE_EXTRACTION.keys())
-# SUPPORT_LANGUAGE_TYPE = Union(SUPPORT_LANGUAGE)
-# TODO: merge two language detector under Detector.
-class Detector:
-    def __init__(self, lang: Union['zh', 'en']=None):
-        self.lang = lang
+    results = defaultdict(int)
 
-    def detect(self, text: str=""):
-        return LANGUAGE_EXTRACTION[self.lang]( text )
+    # Isolate all Chinese characters first for special processing
+    chinese_text = "".join(regex.findall(patterns["zh"], text))
 
-# === Pattern Dectector ===
+    if chinese_text:
+        hant_count = 0
+        hans_count = 0
+        common_chars = []
 
-# === General detect ===
-def init_factory():
-    global _factorys
-    if _factorys == None:
-        _factorys = {}
-        for lang in SUPPORT_LANGUAGE:
-            _factorys[lang] = Detector(lang=lang)
-        
-def detect(text: str="", lang: str=None, langs: list=None):
-    # init all the detector
-    if langs == None:
-        if lang is not None:
-            langs = [lang]
+        # First pass: identify unambiguous characters
+        for char in chinese_text:
+            is_sim = hanzidentifier.is_simplified(char)
+            is_trad = hanzidentifier.is_traditional(char)
+
+            if is_sim and not is_trad:
+                hans_count += 1
+            elif is_trad and not is_sim:
+                hant_count += 1
+            else:  # Character is common to both scripts
+                common_chars.append(char)
+
+        # Second pass: attribute common characters to the dominant script
+        if hans_count > hant_count:
+            hans_count += len(common_chars)
         else:
-            langs = SUPPORT_LANGUAGE
+            hant_count += len(common_chars)
 
-    init_factory( )
+        if hant_count > 0:
+            results["zh-Hant"] = hant_count
+        if hans_count > 0:
+            results["zh-Hans"] = hans_count
 
-    results = {}
-    for lang in langs:
-        results[lang] = _factorys[lang].detect( text )
-    return results
+    # Process all other languages and character types
+    for lang, pattern in patterns.items():
+        if lang != "zh":
+            matches = regex.findall(pattern, text)
+            if matches:
+                results[lang] = len(matches)
 
-# === General detect ===
-
-if __name__ == "__main__":
-    import json
-    print('Support languages:', SUPPORT_LANGUAGE)
-    print('Language special words', json.dumps(SUPPORT_LANGUAGE, indent=4))
+    return dict(results)
